@@ -7,10 +7,9 @@ import sqlite3
 
 import joblib
 import pandas as pd
-import plotly.express as px
 import streamlit as st
 
-from history import create_history_table, save_scan, get_history, get_analytics
+from history import create_history_table, save_scan, get_history
 
 
 # ---------------- CONFIGURATION ----------------
@@ -369,20 +368,14 @@ def inspect_email(text):
     return min(score, 100), found, urls
 
 
-# ---------------- MAIN DASHBOARD ----------------
+# ---------------- APPLICATION PAGES ----------------
 
-def show_dashboard():
-    header_col, logout_col = st.columns([4, 1])
-    with header_col:
-        st.title("🛡️ SecureMail AI")
-        st.caption(f"Signed in as {st.session_state.get('user_email', '')}")
-    with logout_col:
-        if st.button("Logout", use_container_width=True):
-            st.session_state["authenticated"] = False
-            st.session_state.pop("user_email", None)
-            st.rerun()
-
-    st.write("Paste an email to estimate whether it may be phishing or legitimate.")
+def show_email_analyzer():
+    st.subheader("Local AI email analysis")
+    st.write(
+        "This app uses a TF-IDF and Logistic Regression model to estimate whether an "
+        "email may be phishing or legitimate. No external AI API or API key is needed."
+    )
     st.info(
         "Educational prototype only. Do not paste real passwords, OTPs, or confidential information."
     )
@@ -400,7 +393,7 @@ def show_dashboard():
         placeholder="Paste email text here...",
     )
 
-    if st.button("Analyse Email", type="primary"):
+    if st.button("Analyze", type="primary"):
         if len(message.strip()) < 15:
             st.warning("Enter a longer email message.")
         else:
@@ -421,7 +414,7 @@ def show_dashboard():
             # Save using the currently logged-in account email.
             save_scan(st.session_state.get("user_email", "Unknown"), pred, score)
 
-            st.subheader("Result")
+            st.subheader("Local AI analysis result")
             if risk:
                 st.error("⚠️ Potential phishing email")
             else:
@@ -435,7 +428,7 @@ def show_dashboard():
             st.caption("Threat score is an educational estimate, not a calibrated probability.")
 
             with st.expander("Why did the system produce this result?", expanded=True):
-                st.write("**ML Prediction:**", pred.title())
+                st.write("**Model prediction:**", pred.title())
                 st.write("**Risk Terms:**", ", ".join(found) if found else "None found")
                 st.write("**URLs detected:**")
                 if urls:
@@ -453,53 +446,162 @@ def show_dashboard():
             else:
                 st.info("A legitimate-looking result does not guarantee safety.")
 
-    # Security analytics dashboard
-    st.divider()
-    st.header("📊 Security Analytics Dashboard")
-    analytics = get_analytics()
-    phishing_count = analytics.get("phishing", 0)
-    legitimate_count = analytics.get("legitimate", 0)
-    total_scans = phishing_count + legitimate_count
 
-    metric1, metric2, metric3 = st.columns(3)
-    metric1.metric("Total Emails Scanned", total_scans)
-    metric2.metric("Phishing Detected", phishing_count)
-    metric3.metric("Legitimate Emails", legitimate_count)
+def show_security_dashboard():
+    user_email = st.session_state.get("user_email", "")
+    history_records = get_history(user_email)
+    history_df = pd.DataFrame(
+        history_records,
+        columns=["Scan ID", "Prediction", "Threat Score", "Scanned At"],
+    )
 
-    if total_scans > 0:
-        phishing_percentage = (phishing_count / total_scans) * 100
-        st.metric("Phishing Detection Percentage", f"{phishing_percentage:.1f}%")
-        chart_data = pd.DataFrame(
-            {"Email Type": ["Phishing", "Legitimate"],
-             "Count": [phishing_count, legitimate_count]}
-        )
-        fig = px.pie(
-            chart_data, names="Email Type", values="Count",
-            title="Email Threat Distribution", hole=0.4
-        )
-        fig.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font={"color": "#ffffff"},
-            title={"font": {"color": "#ffffff"}},
-            legend={"font": {"color": "#ffffff"}},
-        )
-        st.plotly_chart(fig, use_container_width=True)
+    if history_df.empty:
+        st.info("Analyse some emails to populate your security dashboard.")
     else:
-        st.info("Analyse some emails to view analytics.")
+        history_df["Prediction"] = history_df["Prediction"].str.title()
+        history_df["Scanned At"] = pd.to_datetime(
+            history_df["Scanned At"], errors="coerce"
+        )
+        history_df = history_df.dropna(subset=["Scanned At"])
 
-    # Scan history
-    st.divider()
-    st.subheader("📜 Email Scan History")
-    history_records = get_history()
-    if history_records:
-        for record in history_records:
-            st.write("Prediction:", record[2])
-            st.write("Threat Score:", record[3])
-            st.write("Date:", record[4])
-            st.divider()
-    else:
-        st.info("No scan history available.")
+        if history_df.empty:
+            st.warning("Your scan history contains no valid timestamps to display.")
+        else:
+            first_date = history_df["Scanned At"].min().date()
+            last_date = history_df["Scanned At"].max().date()
+
+            with st.sidebar:
+                st.subheader("Dashboard filters")
+                selected_dates = st.date_input(
+                    "Scan date range",
+                    value=(first_date, last_date),
+                    min_value=first_date,
+                    max_value=last_date,
+                    key="dashboard_date_range",
+                )
+                prediction_filter = st.selectbox(
+                    "Email classification",
+                    ["All", "Phishing", "Legitimate"],
+                    key="dashboard_prediction_filter",
+                )
+                score_range = st.slider(
+                    "Threat score range",
+                    min_value=0,
+                    max_value=100,
+                    value=(0, 100),
+                    key="dashboard_score_range",
+                )
+
+            if isinstance(selected_dates, tuple):
+                start_date = selected_dates[0] or first_date
+                end_date = selected_dates[1] or last_date
+            elif selected_dates:
+                start_date = end_date = selected_dates
+            else:
+                start_date, end_date = first_date, last_date
+
+            filtered_df = history_df[
+                history_df["Scanned At"].dt.date.between(start_date, end_date)
+                & history_df["Threat Score"].between(score_range[0], score_range[1])
+            ].copy()
+            if prediction_filter != "All":
+                filtered_df = filtered_df[
+                    filtered_df["Prediction"] == prediction_filter
+                ]
+
+            overview_tab, history_tab = st.tabs(["Overview", "Scan history"])
+            with overview_tab:
+                if filtered_df.empty:
+                    st.info("No scans match these filters. Adjust the filters to see results.")
+                else:
+                    phishing_count = int(
+                        filtered_df["Prediction"].eq("Phishing").sum()
+                    )
+                    legitimate_count = int(
+                        filtered_df["Prediction"].eq("Legitimate").sum()
+                    )
+                    total_scans = len(filtered_df)
+                    high_risk_count = int(
+                        (
+                            filtered_df["Prediction"].eq("Phishing")
+                            | filtered_df["Threat Score"].ge(55)
+                        ).sum()
+                    )
+                    phishing_percentage = phishing_count / total_scans * 100
+                    average_score = filtered_df["Threat Score"].mean()
+
+                    metric1, metric2, metric3, metric4, metric5 = st.columns(5)
+                    metric1.metric("Emails scanned", total_scans)
+                    metric2.metric("Phishing detected", phishing_count)
+                    metric3.metric("Legitimate emails", legitimate_count)
+                    metric4.metric("High-risk scans", high_risk_count)
+                    metric5.metric("Average threat score", f"{average_score:.1f}/100")
+                    st.caption(
+                        f"Phishing rate: {phishing_percentage:.1f}% · "
+                        f"Showing {start_date} to {end_date}"
+                    )
+
+                    chart_col, distribution_col = st.columns(2)
+                    with chart_col:
+                        st.subheader("Daily scan trend")
+                        daily_counts = (
+                            filtered_df.assign(
+                                **{"Scan date": filtered_df["Scanned At"].dt.date}
+                            )
+                            .groupby(["Scan date", "Prediction"])
+                            .size()
+                            .unstack(fill_value=0)
+                            .reindex(columns=["Phishing", "Legitimate"], fill_value=0)
+                            .sort_index()
+                        )
+                        calendar_dates = pd.date_range(
+                            start_date, end_date, freq="D"
+                        ).date
+                        daily_counts = daily_counts.reindex(
+                            calendar_dates, fill_value=0
+                        )
+                        st.line_chart(
+                            daily_counts,
+                            alt="Daily phishing and legitimate scan counts",
+                        )
+
+                    with distribution_col:
+                        st.subheader("Average threat score by classification")
+                        average_scores = (
+                            filtered_df.groupby("Prediction")["Threat Score"]
+                            .mean()
+                            .reindex(["Phishing", "Legitimate"])
+                            .dropna()
+                            .rename("Average score")
+                            .to_frame()
+                        )
+                        st.bar_chart(
+                            average_scores,
+                            alt="Average threat score for each email classification",
+                        )
+
+            with history_tab:
+                st.subheader("Email scan history")
+                st.caption(f"{len(filtered_df)} matching scan(s)")
+                display_df = filtered_df.rename(
+                    columns={
+                        "Prediction": "Classification",
+                        "Threat Score": "Threat score",
+                        "Scanned At": "Scanned at",
+                    }
+                )
+                st.dataframe(
+                    display_df,
+                    hide_index=True,
+                    alt="Email scans matching the selected dashboard filters",
+                )
+                st.download_button(
+                    "Download filtered history",
+                    data=display_df.to_csv(index=False).encode("utf-8"),
+                    file_name="email_scan_history.csv",
+                    mime="text/csv",
+                    width="stretch",
+                )
 
     st.caption(
         "Demo model trained on a small sample dataset. Not suitable for real-world security decisions."
@@ -509,6 +611,41 @@ def show_dashboard():
 # ---------------- APPLICATION ENTRY ----------------
 
 if st.session_state.get("authenticated", False):
-    show_dashboard()
+    page = st.navigation(
+        [
+            st.Page(
+                show_email_analyzer,
+                title="Analyze email",
+                icon=":material/mail:",
+                help="Scan an email for phishing signals and review the model's risk assessment.",
+            ),
+            st.Page(
+                show_security_dashboard,
+                title="Security dashboard",
+                icon=":material/dashboard:",
+                help="Review account-specific email trends, filter scan history, and export results.",
+            ),
+        ],
+        position="top",
+    )
+    st.title(page.title, icon=page.icon)
+    with st.sidebar:
+        st.markdown("**SecureMail AI**")
+        st.caption(f"Signed in as {st.session_state.get('user_email', '')}")
+        if st.button("Log out", key="logout", width="stretch"):
+            st.session_state["authenticated"] = False
+            st.session_state.pop("user_email", None)
+            st.rerun()
+    page.run()
 else:
-    show_authentication()
+    st.navigation(
+        [
+            st.Page(
+                show_authentication,
+                title="Sign in",
+                icon=":material/login:",
+                visibility="hidden",
+            )
+        ],
+        position="hidden",
+    ).run()

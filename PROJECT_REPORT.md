@@ -15,7 +15,7 @@
 | Text processing | scikit-learn TF-IDF |
 | Classification | Logistic Regression |
 | Data processing | Pandas |
-| Visualization | Plotly |
+| Visualization | Streamlit charts |
 | Authentication and history | SQLite |
 | Model serialization | Joblib |
 
@@ -24,7 +24,8 @@
 - [app.py](app.py) - Streamlit interface, authentication, detection, and dashboard
 - [train_model.py](train_model.py) - Training pipeline and model generation
 - [history.py](history.py) - SQLite scan-history operations
-- [data/emails.csv](data/emails.csv) - Training dataset
+- [data/emails.csv](data/emails.csv) - Small demo dataset and fallback
+- `data/phishing_email_public.csv` - Optional public training corpus; downloaded separately and ignored by Git
 - [models/email_detector.joblib](models/email_detector.joblib) - Serialized trained model
 - [users.db](users.db) - Local authentication and scan-history database
 
@@ -32,7 +33,7 @@
 
 The project aims to:
 
-1. Authenticate users securely.
+1. Support account registration and login with salted password hashing.
 2. Analyse pasted email subject and body text.
 3. Estimate whether an email is phishing or legitimate.
 4. Identify suspicious words and URL patterns.
@@ -43,20 +44,27 @@ This is a prototype and is not a substitute for an enterprise email-security gat
 
 ## 3. Dataset
 
-The training data contains 50 records after removing empty rows:
+The trainer uses `data/phishing_email_public.csv` when present; otherwise it falls back to the 50-row demo dataset in `data/emails.csv`.
 
-- 30 legitimate emails
-- 20 phishing emails
+The public corpus is the Hugging Face copy of the [Phishing Email Detection dataset](https://huggingface.co/datasets/zefang-liu/phishing-email-dataset), originally published on [Kaggle](https://www.kaggle.com/datasets/subhajournal/phishingemails) under LGPL-3.0. Its source split contains 18,650 rows:
 
-The data represents short, obvious examples of email content. It includes phishing patterns such as urgency, credential requests, payment demands, prize claims, account suspension warnings, and suspicious links.
+- 11,322 Safe Email
+- 7,328 Phishing Email
+
+The trainer removes missing, blank, and over-100,000-character messages; removes normalized exact-duplicate text; and removes all rows for identical text with conflicting labels. In the current training run, 17,515 rows remained:
+
+- 10,973 legitimate
+- 6,542 phishing
+
+The corpus is historical and its phishing class may include ordinary spam. It is useful for a larger prototype benchmark, but does not by itself establish accuracy on current inboxes. The raw corpus is kept outside Git because it contains email content; review its license before redistribution.
 
 **Dataset limitations:**
 
-- The dataset is small.
-- It may not represent modern phishing campaigns.
-- Some examples are highly repetitive or template-like.
-- A random 25% test split is limited to 13 samples.
-- The 100% measured test accuracy is therefore not evidence of production-grade performance.
+- The public corpus is historical and may not represent modern phishing campaigns.
+- Its phishing label may include ordinary spam.
+- A random split of one corpus can retain source-specific patterns and near-duplicates across folds.
+- When the public corpus is unavailable, the 50-row demo fallback is too small for meaningful performance estimates.
+- Neither dataset is an independent, current-inbox test set.
 
 ## 4. System Architecture
 
@@ -69,22 +77,17 @@ Streamlit authentication page
   +--> SQLite users table
   |
   v
-Authenticated dashboard
+Authenticated app with top navigation
   |
-  +--> Email text
-  |      |
+  +--> Analyze email
   |      +--> TF-IDF and Logistic Regression
-  |      |
   |      +--> Keyword and URL rules
-  |             |
-  |             v
-  |       Combined threat score
+  |      +--> Combined threat score
+  |      +--> Account-scoped SQLite scan_history
   |
-  v
-SQLite scan_history table
-  |
-  v
-Scan history and analytics dashboard
+  +--> Security dashboard
+         +--> Account-scoped scan history
+         +--> Filters, charts, and CSV export
 ```
 
 ## 5. Authentication Design
@@ -150,11 +153,13 @@ Email text
 
 - Maximum iterations: 1000
 - Class weighting: balanced
-- Test data: 25%
+- Holdout test data: 20%
 - Random seed: 42
 - Stratified train/test splitting
+- Five-fold stratified cross-validation
+- Final saved model is refitted on all cleaned rows
 
-The trained pipeline is serialized to `models/email_detector.joblib`.
+When the public corpus is present, the trainer also normalizes the source labels, removes empty/oversized messages, deduplicates exact text, and excludes conflicting-label duplicates before evaluation. The trained pipeline is serialized to `models/email_detector.joblib`.
 
 ## 7. Email Prediction Workflow
 
@@ -167,7 +172,7 @@ After the user submits an email:
 5. The probability for the phishing class is identified.
 6. Rule-based inspection calculates a separate rule score.
 7. A final threat score is calculated.
-8. The result is stored in scan history.
+8. The prediction, score, timestamp, and signed-in account email are stored in scan history. Raw email text is not stored.
 
 The threat score is:
 
@@ -214,33 +219,34 @@ For every analysis, `history.py` stores:
 - Threat score
 - Scan date and time
 
-The dashboard calculates:
+The dashboard displays account-scoped:
 
 - Total scans
 - Phishing count
 - Legitimate count
 - Phishing percentage
-- Email-threat distribution chart
-- Previous scan records
+- Scan trends and threat-score comparisons
+- Filterable scan records with CSV export
 
-The current history and analytics functions retrieve all records, not records belonging only to the signed-in user.
+Both history lookup and dashboard analytics filter records using the signed-in account email. The top navigation exposes the Analyze page and the Security dashboard.
 
 ## 10. Model Evaluation
 
-A training run in the project environment produced:
+A training run using the cleaned public corpus produced:
 
-| Metric | Legitimate | Phishing |
+| Holdout metric | Legitimate | Phishing |
 |---|---:|---:|
-| Precision | 1.00 | 1.00 |
-| Recall | 1.00 | 1.00 |
-| F1-score | 1.00 | 1.00 |
+| Precision | 0.99 | 0.98 |
+| Recall | 0.99 | 0.98 |
+| F1-score | 0.99 | 0.98 |
 
-- Test accuracy: 100%
-- Test samples: 13
-- Legitimate test samples: 8
-- Phishing test samples: 5
+- Holdout accuracy: 98.5% (3,503 samples)
+- Holdout balanced accuracy: 98.5%
+- Five-fold accuracy: 98.2% ± 0.2%
+- Five-fold balanced accuracy: 98.2% ± 0.2%
+- Five-fold phishing recall: 98.4% ± 0.3%
 
-The perfect score should be reported cautiously. It was obtained using a small, simplistic, homogeneous dataset and 25% hold-out test split. No external or real-world email dataset was evaluated.
+These metrics measure performance on random splits of one historical public corpus after exact-duplicate and conflicting-label cleanup. Near-duplicates, source-specific patterns, old email content, and noisy spam/phishing labels may still inflate the scores. They are not independent validation on current or organization-specific inboxes and must not be presented as production accuracy.
 
 ## 11. Strengths
 
@@ -251,15 +257,18 @@ The perfect score should be reported cautiously. It was obtained using a small, 
 - Persistent account and scan data.
 - Cached model loading.
 - Clear explanatory UI for detected terms and URLs.
-- Persistent analytics and scan history.
+- Account-scoped analytics and scan history.
+- Public-corpus training with duplicate/conflict cleanup and cross-validation reporting.
 
 ## 12. Limitations and Security Risks
 
 ### Model limitations
 
-- Very small dataset.
+- The 50-row fallback is too small to estimate generalization when the public corpus is unavailable.
 - Poor coverage of modern phishing techniques.
 - High risk of data leakage if sample language is reused between sets.
+- The public corpus is historical, may conflate spam with phishing, and does not represent every current attack.
+- Random splits do not test generalization across organizations, campaigns, or time periods.
 - Cannot inspect attachments or email headers.
 - Cannot verify domains or inspect malicious URL destinations.
 - Does not detect business-email compromise based on sender reputation or context.
@@ -269,7 +278,6 @@ The perfect score should be reported cautiously. It was obtained using a small, 
 - CAPTCHA is simple arithmetic and is not anti-bot protection.
 - Session authentication is suitable only for a local prototype.
 - The application does not implement password reset or account recovery.
-- Scan history is not currently user-filtered.
 - Database records may expose personal email addresses.
 - No role-based access control or administrator controls exist.
 - The app uses a local SQLite database, not a managed multi-user database.
@@ -278,34 +286,29 @@ The perfect score should be reported cautiously. It was obtained using a small, 
 ### Security recommendations
 
 1. Add server-side session security and secure session secret configuration.
-2. Filter history and analytics by the authenticated account.
-3. Add rate limiting and stronger anti-automation controls.
-4. Move authentication and threat data to a secure backend database.
-5. Add HTTPS and environment-based secrets when deployed.
-6. Avoid storing raw email content for unnecessarily long periods.
-7. Expand the dataset significantly using representative, validated sources.
-8. Use cross-validation and a separate external test dataset.
-9. Report precision, recall, false-positive rate, and false-negative rate.
-10. Add URL reputation, domain, DNS, and redirection analysis.
-11. Add authentication headers analysis, attachment scanning, and URL sandboxing.
-12. Use the score only as a warning mechanism, never as the sole decision authority.
+2. Add rate limiting and stronger anti-automation controls.
+3. Move authentication and threat data to a secure backend database for deployment.
+4. Add HTTPS and environment-based secrets when deployed.
+5. Avoid storing raw email content for unnecessarily long periods.
+6. Collect recent, authorized, representative labeled emails and maintain a separate time/source-held-out test set.
+7. Monitor precision, phishing recall, false-positive rate, and false-negative rate after deployment.
+8. Add URL reputation, domain, DNS, and redirection analysis.
+9. Add email-header analysis, safe attachment scanning, and URL sandboxing.
+10. Use the score only as a warning mechanism, never as the sole decision authority.
 
 ## 13. Recommended Future Work
 
-1. Create a larger and more realistic multilingual dataset.
-2. Split data by campaign or organization to avoid duplicate examples across sets.
+1. Evaluate on recent emails labeled by qualified reviewers, split by time or source.
+2. Audit and improve public-corpus label quality, particularly the spam/phishing distinction.
 3. Add explainable feature weights or SHAP-based explanations.
 4. Analyse email headers and domains.
-5. Implement link rewriting and destination inspection.
-6. Add attachment and macro scanning.
-7. Generate downloadable PDF or JSON reports.
-8. Add an administrator audit dashboard.
-9. Add account isolation and authorization tests.
-10. Add automated unit and integration tests.
-11. Add CI/CD model-quality gates.
+5. Implement link reputation and destination inspection.
+6. Add safe attachment and macro analysis.
+7. Add automated unit, integration, and account-isolation tests.
+8. Add CI model-quality gates and monitor changes in false-positive/false-negative rates.
 
 ## 14. Conclusion
 
-SecureMail AI demonstrates a complete educational workflow: account registration, authenticated access, text preprocessing, ML classification, rule-based risk analysis, scan storage, and dashboard reporting.
+SecureMail AI demonstrates an educational workflow: account registration, authenticated access, text preprocessing, local ML classification, rule-based risk analysis, account-scoped scan storage, and an interactive dashboard.
 
-The project is technically functional and suitable for demonstration or coursework. However, its small dataset and simplistic rule engine limit real-world reliability. The system should be described as an educational prototype, and the stated 100% test accuracy should not be presented as production performance.
+The project is suitable for demonstration or coursework. Although the public-corpus benchmark is substantially larger than the original demo set, its age, label noise, and random-split design limit real-world conclusions. The system remains an educational prototype; its reported metrics should not be presented as production performance.

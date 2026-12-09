@@ -14,8 +14,13 @@ An AI-based web application that detects potentially phishing and legitimate ema
 - Classifies emails as Phishing or Legitimate.
 - Uses TF-IDF for text feature extraction.
 - Uses Logistic Regression for classification.
+- Runs through the app's local model; no external AI service or API key is required.
 - Calculates an estimated threat score.
 - Identifies suspicious keywords.
+- Reports holdout and 5-fold cross-validation accuracy, then trains the saved model on all labeled examples.
+- Uses a larger public email corpus when downloaded; otherwise falls back to the small demo dataset.
+- Reports phishing recall as well as accuracy so missed phishing examples are visible.
+- Public-corpus scores are not a guarantee of current, real-world performance.
 
 ### 3. Suspicious URL Detection
 - Extracts URLs from email content.
@@ -30,8 +35,13 @@ An AI-based web application that detects potentially phishing and legitimate ema
 ### 5. Security Analytics Dashboard
 - Displays total emails scanned.
 - Counts phishing and legitimate emails.
-- Calculates phishing detection percentage.
-- Visualizes email threat distribution using a pie chart.
+- Filters scan history by date, classification, and threat score.
+- Shows scan trends, threat-score comparisons, and account-specific metrics.
+- Provides a searchable, sortable scan table with filtered CSV export.
+
+### 6. Application Navigation
+- Switch between email analysis and the security dashboard using the top navigation.
+- Access scan history and dashboard filters from the dashboard.
 
 ## 🛠️ Technologies Used
 
@@ -41,7 +51,7 @@ An AI-based web application that detects potentially phishing and legitimate ema
 | Streamlit | Web application interface |
 | Scikit-learn | Machine Learning |
 | Pandas | Data processing |
-| Plotly | Data visualization |
+| Streamlit charts | Interactive data visualization |
 | SQLite | Database |
 | TF-IDF | Text feature extraction |
 | Logistic Regression | Email classification |
@@ -59,7 +69,8 @@ AI_Email_Threat_Detection/
 ├── README.md
 │
 ├── data/
-│   └── emails.csv
+│   ├── emails.csv
+│   └── phishing_email_public.csv  (downloaded separately; ignored by Git)
 │
 ├── models/
 │   └── email_detector.joblib
@@ -103,13 +114,25 @@ Windows PowerShell:
 python -m pip install -r requirements.txt
 ```
 
-### Step 6: Train the Machine Learning model
+### Step 6: Download the public training dataset (recommended)
+
+In PowerShell, from the project folder:
+
+```powershell
+curl.exe -L --fail --output data\phishing_email_public.csv "https://huggingface.co/datasets/zefang-liu/phishing-email-dataset/resolve/34085a032c123ca237f314a01a67909cdea35e34/Phishing_Email.csv"
+```
+
+This corpus is derived from the [Phishing Email Detection dataset](https://www.kaggle.com/datasets/subhajournal/phishingemails), provided on Hugging Face under the LGPL-3.0 license. It contains historical email data and labels that may include ordinary spam; review the license and data before redistribution or deployment.
+
+### Step 7: Train the Machine Learning model
 
 ```bash
 python train_model.py
 ```
 
-### Step 7: Run the application
+The trainer removes empty, oversized, duplicate, and conflicting-label examples, reports holdout and cross-validation metrics, then fits the saved model on all remaining data. Exact-duplicate removal does not prevent all source or time-based leakage; a recent, independently labeled test set is needed to estimate performance on current inboxes.
+
+### Step 8: Run the application
 
 ```bash
 python -m streamlit run app.py

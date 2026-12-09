@@ -39,30 +39,17 @@ def save_scan(email, prediction, threat_score):
     conn.close()
 
 
-def get_history():
+def get_history(email):
     conn = sqlite3.connect("users.db")
     cursor = conn.cursor()
 
     cursor.execute("""
-        SELECT * FROM scan_history
+        SELECT id, prediction, threat_score, scan_date
+        FROM scan_history
+        WHERE email = ?
         ORDER BY id DESC
-    """)
+    """, (email,))
 
     records = cursor.fetchall()
     conn.close()
     return records
-
-def get_analytics():
-    conn = sqlite3.connect("users.db")
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        SELECT prediction, COUNT(*)
-        FROM scan_history
-        GROUP BY prediction
-    """)
-
-    records = cursor.fetchall()
-    conn.close()
-
-    return dict(records)
