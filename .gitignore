@@ -4,3 +4,4 @@ __pycache__/
 users.db
 .env
 data/phishing_email_public.csv
+data/kaggle/

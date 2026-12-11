@@ -21,12 +21,26 @@ from sklearn.pipeline import Pipeline
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 PUBLIC_DATA = DATA_DIR / "phishing_email_public.csv"
+KAGGLE_DATA = DATA_DIR / "kaggle" / "Phishing_Email.csv"
 DEMO_DATA = DATA_DIR / "emails.csv"
 MAX_EMAIL_CHARS = 100_000
 
 
 def load_training_data():
-    if PUBLIC_DATA.exists():
+    if KAGGLE_DATA.exists():
+        kaggle_source = KAGGLE_DATA
+        raw_df = pd.read_csv(
+            kaggle_source,
+            usecols=["Email Text", "Email Type"],
+        )
+        df = raw_df.rename(
+            columns={"Email Text": "text", "Email Type": "source_label"}
+        )
+        df["label"] = df["source_label"].map(
+            {"Safe Email": "legitimate", "Phishing Email": "phishing"}
+        )
+        source = f"{KAGGLE_DATA.parent.name}/{KAGGLE_DATA.name}"
+    elif PUBLIC_DATA.exists():
         raw_df = pd.read_csv(
             PUBLIC_DATA,
             usecols=["Email Text", "Email Type"],

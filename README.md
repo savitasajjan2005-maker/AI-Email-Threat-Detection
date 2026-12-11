@@ -1,4 +1,4 @@
-# 🛡️ AI-Powered Email Threat Detection System
+# 🛡️ 1. Intelligent Phishing Email Detection and Prevention System
 
 An AI-based web application that detects potentially phishing and legitimate emails using Machine Learning. The system provides email threat analysis, secure user authentication, scan history, and security analytics through an interactive Streamlit dashboard.
 
@@ -17,6 +17,7 @@ An AI-based web application that detects potentially phishing and legitimate ema
 - Runs through the app's local model; no external AI service or API key is required.
 - Calculates an estimated threat score.
 - Identifies suspicious keywords.
+- Shows which submitted terms increase or decrease the model's phishing risk.
 - Reports holdout and 5-fold cross-validation accuracy, then trains the saved model on all labeled examples.
 - Uses a larger public email corpus when downloaded; otherwise falls back to the small demo dataset.
 - Reports phishing recall as well as accuracy so missed phishing examples are visible.
@@ -119,10 +120,12 @@ python -m pip install -r requirements.txt
 In PowerShell, from the project folder:
 
 ```powershell
-curl.exe -L --fail --output data\phishing_email_public.csv "https://huggingface.co/datasets/zefang-liu/phishing-email-dataset/resolve/34085a032c123ca237f314a01a67909cdea35e34/Phishing_Email.csv"
+New-Item -ItemType Directory -Force -Path data\kaggle | Out-Null
+curl.exe -L --fail --output $env:TEMP\phishingemails.zip "https://www.kaggle.com/api/v1/datasets/download/subhajournal/phishingemails"
+Expand-Archive -Path $env:TEMP\phishingemails.zip -DestinationPath data\kaggle -Force
 ```
 
-This corpus is derived from the [Phishing Email Detection dataset](https://www.kaggle.com/datasets/subhajournal/phishingemails), provided on Hugging Face under the LGPL-3.0 license. It contains historical email data and labels that may include ordinary spam; review the license and data before redistribution or deployment.
+The trainer prefers `data/kaggle/Phishing_Email.csv`, then falls back to `data/phishing_email_public.csv` or `data/emails.csv`. The Kaggle source is the [Phishing Email Detection dataset](https://www.kaggle.com/datasets/subhajournal/phishingemails), licensed under LGPL-3.0. It contains historical email data and labels that may include ordinary spam; review the license and data before redistribution or deployment.
 
 ### Step 7: Train the Machine Learning model
 
@@ -153,7 +156,6 @@ The application will open in your browser.
 
 ## 🔮 Future Enhancements
 
-- Explainable AI for better prediction transparency.
 - Advanced malicious URL analysis.
 - Email attachment scanning.
 - PDF security report generation.
@@ -166,7 +168,7 @@ This project is an educational Machine Learning prototype. Its predictions and t
 
 ## 👩‍💻 Project Information
 
-**Project:** AI-Powered Email Threat Detection System  
+**Project:** 1. Intelligent Phishing Email Detection and Prevention System  
 **Domain:** Artificial Intelligence and Machine Learning  
 **Interface:** Streamlit  
 **Language:** Python

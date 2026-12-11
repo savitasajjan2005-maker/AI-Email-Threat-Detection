@@ -19,7 +19,7 @@ MODEL = ROOT / "models" / "email_detector.joblib"
 DB_PATH = ROOT / "users.db"
 
 st.set_page_config(
-    page_title="SecureMail AI | Email Threat Detection",
+    page_title="1. Intelligent Phishing Email Detection and Prevention System",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -368,6 +368,32 @@ def inspect_email(text):
     return min(score, 100), found, urls
 
 
+def get_model_evidence(model, text, limit=8):
+    vectorizer = model.named_steps["tfidf"]
+    classifier = model.named_steps["classifier"]
+    features = vectorizer.get_feature_names_out()
+    input_vector = vectorizer.transform([text])
+    coefficients = classifier.coef_
+
+    phishing_index = list(model.classes_).index("phishing")
+    if coefficients.shape[0] == 1:
+        positive = coefficients[0] if phishing_index == 1 else -coefficients[0]
+    else:
+        positive = coefficients[phishing_index]
+
+    contributions = input_vector.multiply(positive).toarray().ravel()
+    present = input_vector.toarray().ravel() > 0
+    ranked = [
+        (str(features[index]), float(contributions[index]))
+        for index in range(len(features))
+        if present[index] and contributions[index] != 0
+    ]
+    ranked.sort(key=lambda item: abs(item[1]), reverse=True)
+    phishing_terms = [item for item in ranked if item[1] > 0][:limit]
+    legitimate_terms = [item for item in ranked if item[1] < 0][:limit]
+    return phishing_terms, legitimate_terms
+
+
 # ---------------- APPLICATION PAGES ----------------
 
 def show_email_analyzer():
@@ -410,6 +436,7 @@ def show_email_analyzer():
             rule_score, found, urls = inspect_email(message)
             score = round(phishing_prob * 70 + rule_score * 0.30)
             risk = pred == "phishing" or score >= 55
+            phishing_terms, legitimate_terms = get_model_evidence(model, message)
 
             # Save using the currently logged-in account email.
             save_scan(st.session_state.get("user_email", "Unknown"), pred, score)
@@ -437,6 +464,18 @@ def show_email_analyzer():
                 else:
                     st.write("No URLs detected.")
                 st.write("The model uses TF-IDF text features and Logistic Regression.")
+                st.write("**Strongest signals toward phishing:**")
+                if phishing_terms:
+                    for term, contribution in phishing_terms:
+                        st.write(f"- `{term}` ({contribution:+.3f})")
+                else:
+                    st.write("No strong phishing term found.")
+                st.write("**Strongest signals toward legitimate:**")
+                if legitimate_terms:
+                    for term, contribution in legitimate_terms:
+                        st.write(f"- `{term}` ({contribution:+.3f})")
+                else:
+                    st.write("No strong legitimate term found.")
 
             if risk:
                 st.warning(

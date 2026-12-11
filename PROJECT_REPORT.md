@@ -1,8 +1,8 @@
-# AI-Powered Email Threat Detection System
+# 1. Intelligent Phishing Email Detection and Prevention System
 
 ## 1. Project Overview
 
-**Project name:** SecureMail AI
+**Project name:** 1. Intelligent Phishing Email Detection and Prevention System
 
 **Purpose:** Provide an educational email-analysis application that combines machine-learning classification with rule-based indicators to estimate whether an email is phishing or legitimate.
 
@@ -25,7 +25,8 @@
 - [train_model.py](train_model.py) - Training pipeline and model generation
 - [history.py](history.py) - SQLite scan-history operations
 - [data/emails.csv](data/emails.csv) - Small demo dataset and fallback
-- `data/phishing_email_public.csv` - Optional public training corpus; downloaded separately and ignored by Git
+- `data/kaggle/Phishing_Email.csv` - Kaggle training corpus; downloaded separately and ignored by Git
+- `data/phishing_email_public.csv` - Optional fallback public training corpus
 - [models/email_detector.joblib](models/email_detector.joblib) - Serialized trained model
 - [users.db](users.db) - Local authentication and scan-history database
 
@@ -44,9 +45,9 @@ This is a prototype and is not a substitute for an enterprise email-security gat
 
 ## 3. Dataset
 
-The trainer uses `data/phishing_email_public.csv` when present; otherwise it falls back to the 50-row demo dataset in `data/emails.csv`.
+The trainer prefers `data/kaggle/Phishing_Email.csv` when present, then falls back to `data/phishing_email_public.csv`, and finally to the 50-row demo dataset in `data/emails.csv`.
 
-The public corpus is the Hugging Face copy of the [Phishing Email Detection dataset](https://huggingface.co/datasets/zefang-liu/phishing-email-dataset), originally published on [Kaggle](https://www.kaggle.com/datasets/subhajournal/phishingemails) under LGPL-3.0. Its source split contains 18,650 rows:
+The primary corpus is the [Phishing Email Detection dataset](https://www.kaggle.com/datasets/subhajournal/phishingemails), downloaded directly from Kaggle under LGPL-3.0. Its source split contains 18,650 rows:
 
 - 11,322 Safe Email
 - 7,328 Phishing Email
