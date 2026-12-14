@@ -14,6 +14,7 @@
 | Programming language | Python |
 | Text processing | scikit-learn TF-IDF |
 | Classification | Logistic Regression |
+| Local chat generation | Ollama with Qwen 2.5 3B by default |
 | Data processing | Pandas |
 | Visualization | Streamlit charts |
 | Authentication and history | SQLite |
@@ -22,6 +23,8 @@
 **Repository entry points:**
 
 - [app.py](app.py) - Streamlit interface, authentication, detection, and dashboard
+- [app_pages/security_assistant.py](app_pages/security_assistant.py) - Local AI chat page
+- [local_ai.py](local_ai.py) - Ollama status and local chat API integration
 - [train_model.py](train_model.py) - Training pipeline and model generation
 - [history.py](history.py) - SQLite scan-history operations
 - [data/emails.csv](data/emails.csv) - Small demo dataset and fallback
@@ -38,8 +41,10 @@ The project aims to:
 2. Analyse pasted email subject and body text.
 3. Estimate whether an email is phishing or legitimate.
 4. Identify suspicious words and URL patterns.
-5. Present an interpretable threat score.
-6. Store scan history and security analytics.
+5. Identify email-language patterns associated with urgency, threats, emotional manipulation, impersonation, and requests for sensitive information.
+6. Present an interpretable threat score and context-specific security recommendations.
+7. Answer questions about the latest scan through a local security assistant.
+8. Store scan history and security analytics.
 
 This is a prototype and is not a substitute for an enterprise email-security gateway or human security review.
 
@@ -82,9 +87,14 @@ Authenticated app with top navigation
   |
   +--> Analyze email
   |      +--> TF-IDF and Logistic Regression
-  |      +--> Keyword and URL rules
+  |      +--> Keyword, behavior-language, and URL-pattern checks
+  |      +--> Context-specific security recommendations
   |      +--> Combined threat score
   |      +--> Account-scoped SQLite scan_history
+  |
+  +--> Security assistant
+  |      +--> Ollama local LLM generates answers from the latest scan evidence
+  |      +--> Built-in deterministic fallback when Ollama is unavailable
   |
   +--> Security dashboard
          +--> Account-scoped scan history
@@ -168,9 +178,8 @@ After the user submits an email:
 
 1. The text must contain at least 15 characters.
 2. The model is loaded through Streamlit's resource cache.
-3. `predict()` returns the model's text label.
-4. `predict_proba()` returns class probabilities.
-5. The probability for the phishing class is identified.
+3. `predict_proba()` returns class probabilities.
+4. The probability for the phishing class is identified; the classifier uses a 70% phishing decision threshold rather than the library's default 50%.
 6. Rule-based inspection calculates a separate rule score.
 7. A final threat score is calculated.
 8. The prediction, score, timestamp, and signed-in account email are stored in scan history. Raw email text is not stored.
@@ -183,9 +192,9 @@ score = round(phishing_probability * 70 + rule_score * 0.30)
 
 The final score is constrained to the range 0-100.
 
-An email is marked risky when it is predicted as phishing or when the combined score reaches 55 or more.
+An email is marked risky when the phishing probability reaches 70%, the combined score reaches 55 or more, high-risk language indicators are detected, a URL receives a high-caution assessment, or an attachment raises a strong warning. An ordinary HTTP link that only receives a review warning is not by itself enough to label the message phishing. The threshold reduced false positives on the fixed holdout split, with lower phishing recall; all results remain estimates and require current, independently labeled data.
 
-## 8. Rule-Based Inspection
+## 8. Rule-Based and Language-Pattern Inspection
 
 The rule engine identifies:
 
@@ -198,6 +207,10 @@ The rule engine identifies:
 - KYC requests
 - HTTP/HTTPS URLs
 - Numeric-IP URLs
+- Urgency and threat language
+- Emotional manipulation and impersonation cues
+- Requests for confidential information or payment
+- URL shorteners, punycode hostnames, embedded credentials, and non-HTTPS links
 
 The rule score includes:
 
@@ -209,9 +222,19 @@ The rule score includes:
 
 The score is capped at 100.
 
-This layer makes the result easier to explain, but the fixed keywords and weights can produce false positives or false negatives.
+These local pattern checks make the result easier to explain, but can produce false positives or false negatives. URL checks do not visit the destination or inspect live reputation and do not establish that a link is safe.
 
-## 9. Scan History and Analytics
+## 9. Security assistant and recommendations
+
+The assistant answers common questions about the latest analysis:
+
+- **Why was this flagged?** Summarizes the model classification, threat score, language patterns, and URL-pattern findings.
+- **What should I do?** Returns actions based on the detected indicators, such as independently verifying the sender, avoiding unexpected links, and changing a password if it was shared.
+- **Can I click this link?** Reviews visible URL patterns and explicitly states that no live reputation check or safety guarantee is available.
+
+The assistant uses the local Ollama chat API with the Qwen 2.5 3B model by default. It sends scan context and the email text to the local service at `127.0.0.1:11434`; no external AI provider or API key is used. If Ollama or the selected model is unavailable, the app clearly indicates that it is using the deterministic local fallback instead. Email text remains in Streamlit session state and is not stored in SQLite.
+
+## 10. Scan History and Analytics
 
 For every analysis, `history.py` stores:
 

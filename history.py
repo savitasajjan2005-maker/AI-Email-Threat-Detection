@@ -1,9 +1,13 @@
 
 import sqlite3
 from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DB_PATH = ROOT / "users.db"
 
 def create_history_table():
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -21,7 +25,7 @@ def create_history_table():
 
 
 def save_scan(email, prediction, threat_score):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -40,7 +44,7 @@ def save_scan(email, prediction, threat_score):
 
 
 def get_history(email):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     cursor.execute("""

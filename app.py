@@ -9,7 +9,19 @@ import joblib
 import pandas as pd
 import streamlit as st
 
+from classification import (
+    PHISHING_PROBABILITY_THRESHOLD,
+    classify_phishing_probability,
+)
 from history import create_history_table, save_scan, get_history
+from security_analysis import (
+    analyze_email_behavior,
+    create_recommendations,
+    extract_urls,
+    has_high_risk_indicators,
+    inspect_url,
+    scan_attachment,
+)
 
 
 # ---------------- CONFIGURATION ----------------
@@ -23,112 +35,6 @@ st.set_page_config(
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="collapsed",
-)
-
-
-# ---------------- MODERN UI STYLING ----------------
-
-st.markdown(
-    """
-    <style>
-    .stApp {
-        background:
-            radial-gradient(circle at 15% 20%, #25205a 0%, transparent 35%),
-            radial-gradient(circle at 85% 80%, #172e55 0%, transparent 35%),
-            #080d1b;
-        color: #f8fafc;
-    }
-    .stApp h1, .stApp h2, .stApp h3, .stApp h4,
-    .stApp h5, .stApp h6, .stApp p, .stApp label,
-    .stApp [data-testid="stMarkdownContainer"],
-    .stApp [data-testid="stCaptionContainer"],
-    .stApp [data-testid="stMetricLabel"],
-    .stApp [data-testid="stMetricValue"],
-    .stApp [data-testid="stMetricDelta"] {
-        color: #fff !important;
-    }
-    [data-testid="stMarkdownContainer"] p,
-    [data-testid="stMarkdownContainer"] span,
-    [data-testid="stText"] {
-        color: #fff !important;
-    }
-    .block-container { padding-top: 2rem; padding-bottom: 2rem; }
-    .hero-panel {
-        min-height: 590px; padding: 45px 35px; border-radius: 28px;
-        background: linear-gradient(145deg, rgba(91,75,210,.28), rgba(19,30,58,.75));
-        border: 1px solid rgba(255,255,255,.12);
-        display: flex; flex-direction: column; justify-content: center;
-    }
-    .brand-logo { font-size: 46px; margin-bottom: 18px; }
-    .brand-name { font-size: 25px; font-weight: 800; letter-spacing: .5px; }
-    .hero-title { font-size: 42px; line-height: 1.2; font-weight: 800; margin: 35px 0 18px; }
-    .hero-title span { color: #a78bfa; }
-    .hero-description { color: #fff; font-size: 16px; line-height: 1.8; }
-    .feature-item {
-        background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08);
-        padding: 13px 16px; border-radius: 14px; margin-top: 12px; color: #fff;
-    }
-    .stTextInput input, .stTextArea textarea {
-        background: #111a2e !important; color: #fff !important;
-        border: 1px solid #293650 !important; border-radius: 12px !important;
-        padding: 12px !important;
-        -webkit-text-fill-color: #fff !important;
-    }
-    [data-testid="stTextInput"] label, [data-testid="stTextArea"] label,
-    [data-testid="stTextInput"] p, [data-testid="stTextArea"] p {
-        color: #f8fafc !important;
-    }
-    [data-testid="stTextInput"] input::placeholder,
-    [data-testid="stTextArea"] textarea::placeholder {
-        color: #cbd5e1 !important;
-        -webkit-text-fill-color: #cbd5e1 !important;
-        opacity: 1;
-    }
-    [data-testid="stTextInput"] input:-webkit-autofill,
-    [data-testid="stTextInput"] input:-webkit-autofill:hover,
-    [data-testid="stTextInput"] input:-webkit-autofill:focus {
-        -webkit-text-fill-color: #fff !important;
-        caret-color: #fff;
-        -webkit-box-shadow: 0 0 0 1000px #111a2e inset !important;
-    }
-    .stTextInput input:focus, .stTextArea textarea:focus {
-        border: 1px solid #8b5cf6 !important;
-        box-shadow: 0 0 0 2px rgba(139,92,246,.2) !important;
-    }
-    .stButton button, .stFormSubmitButton button {
-        border-radius: 12px !important; min-height: 45px; font-weight: 700 !important;
-        border: none !important; background: linear-gradient(90deg,#6d5dfc,#9333ea) !important;
-        color: white !important; transition: .2s ease;
-    }
-    .stButton button:hover, .stFormSubmitButton button:hover {
-        transform: translateY(-2px); box-shadow: 0 8px 25px rgba(124,58,237,.35);
-    }
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 8px; background: #111a2e; padding: 7px; border-radius: 14px;
-    }
-    .stTabs [data-baseweb="tab"] { border-radius: 10px; color: #fff; }
-    .stTabs [aria-selected="true"] { background: #6d5dfc !important; color: white !important; }
-    [data-testid="stExpander"] summary,
-    [data-testid="stExpander"] summary span,
-    [data-testid="stExpander"] [data-testid="stMarkdownContainer"] {
-        color: #fff !important;
-    }
-    [data-testid="stAlert"] p,
-    [data-testid="stAlert"] span,
-    [data-testid="stAlert"] div {
-        color: #fff !important;
-    }
-    [data-testid="stCode"] code {
-        color: #fff !important;
-    }
-    #MainMenu, footer { visibility: hidden; }
-    @media (max-width: 800px) {
-        .hero-panel { min-height: auto; padding: 28px; }
-        .hero-title { font-size: 32px; }
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
 )
 
 
@@ -212,35 +118,23 @@ def show_authentication():
     )
 
     with left_col:
-        st.markdown(
-            """
-            <div class="hero-panel">
-                <div class="brand-logo">🛡️</div>
-                <div class="brand-name">SecureMail <span style="color:#a78bfa">AI</span></div>
-                <div class="hero-title">Stay ahead of<br><span>email threats.</span></div>
-                <div class="hero-description">
-                    Protect your inbox with intelligent AI-powered email threat
-                    detection and security insights.
-                </div>
-                <div class="feature-item">🔍 &nbsp; AI-powered phishing detection</div>
-                <div class="feature-item">🔐 &nbsp; Secure user authentication</div>
-                <div class="feature-item">📊 &nbsp; Email security analytics</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.title("SecureMail AI", icon=":material/shield_lock:")
+        st.subheader("Stay ahead of email threats")
+        st.write(
+            "Protect your inbox with AI-powered phishing detection and "
+            "account-level security insights."
         )
+        for label, icon in (
+            ("AI-powered phishing detection", ":material/psychology:"),
+            ("Secure password protection", ":material/password:"),
+            ("Email security analytics", ":material/analytics:"),
+        ):
+            with st.container(border=True):
+                st.markdown(f"{icon} **{label}**")
 
     with right_col:
-        st.markdown(
-            """
-            <div style="text-align:center; margin-bottom:20px;">
-                <div style="font-size:38px;">🔐</div>
-                <h2 style="margin-bottom:5px;color:#fff;">Welcome back</h2>
-                <p style="color:#fff;">Sign in to your security dashboard</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.subheader("Welcome back")
+        st.caption("Sign in to your security dashboard")
 
         login_tab, register_tab = st.tabs(["Sign In", "Create Account"])
 
@@ -255,7 +149,7 @@ def show_authentication():
                 )
                 answer = st.text_input("CAPTCHA answer")
                 submitted = st.form_submit_button(
-                    "Sign In →", type="primary", use_container_width=True
+                    "Sign in", type="primary", width="stretch", icon=":material/login:"
                 )
 
             if submitted:
@@ -275,7 +169,12 @@ def show_authentication():
                     st.session_state["login_captcha"] = generate_captcha()
                     st.rerun()
 
-            if st.button("🔄 Refresh CAPTCHA", key="refresh_login_captcha", use_container_width=True):
+            if st.button(
+                "Refresh CAPTCHA",
+                key="refresh_login_captcha",
+                width="stretch",
+                icon=":material/refresh:",
+            ):
                 st.session_state["login_captcha"] = generate_captcha()
                 st.rerun()
 
@@ -293,7 +192,10 @@ def show_authentication():
                 )
                 captcha_answer = st.text_input("CAPTCHA answer", key="register_answer")
                 submitted = st.form_submit_button(
-                    "Create Account →", type="primary", use_container_width=True
+                    "Create account",
+                    type="primary",
+                    width="stretch",
+                    icon=":material/person_add:",
                 )
 
             if submitted:
@@ -320,16 +222,15 @@ def show_authentication():
                         st.error(message)
 
             if st.button(
-                "🔄 Refresh CAPTCHA", key="refresh_register_captcha", use_container_width=True
+                "Refresh CAPTCHA",
+                key="refresh_register_captcha",
+                width="stretch",
+                icon=":material/refresh:",
             ):
                 st.session_state["register_captcha"] = generate_captcha()
                 st.rerun()
 
-        st.markdown(
-            "<p style='text-align:center;color:#fff;font-size:12px;'>"
-            "🛡️ Your account is protected with secure authentication</p>",
-            unsafe_allow_html=True,
-        )
+        st.caption("Your account is protected with salted password hashing.")
 
 
 # ---------------- LOAD AI MODEL ----------------
@@ -353,7 +254,7 @@ SUSPICIOUS_TERMS = [
 def inspect_email(text):
     low = text.lower()
     found = sorted({term for term in SUSPICIOUS_TERMS if term in low})
-    urls = re.findall(r"https?://\S+|www\.\S+", text, flags=re.I)
+    urls = extract_urls(text)
 
     score = min(len(found) * 8, 48)
     score += min(len(urls) * 12, 24)
@@ -394,16 +295,134 @@ def get_model_evidence(model, text, limit=8):
     return phishing_terms, legitimate_terms
 
 
+def show_analysis_result(analysis):
+    pred = analysis["prediction"]
+    score = analysis["threat_score"]
+    phishing_prob = analysis["phishing_probability"]
+    urls = analysis["url_findings"]
+    behavior_findings = analysis["behavior_findings"]
+    recommendations = analysis["recommendations"]
+    risk = analysis["is_high_risk"]
+
+    st.subheader("AI analysis result")
+    if risk:
+        st.error("⚠️ Potential phishing email")
+    else:
+        st.success("✅ Likely legitimate email")
+
+    metric_a, metric_b, metric_c = st.columns(3)
+    metric_a.metric("Threat Score", f"{score}/100")
+    metric_b.metric("ML Phishing Score", f"{phishing_prob:.0%}")
+    metric_c.metric("Links Detected", len(urls))
+    st.progress(score / 100)
+    st.caption("Threat score is an educational estimate, not a calibrated probability.")
+    st.caption(
+        f"The classifier uses a {PHISHING_PROBABILITY_THRESHOLD:.0%} phishing "
+        "threshold; strong language, URL, or attachment indicators can still raise the risk."
+    )
+
+    behavior_col, recommendation_col = st.columns(2)
+    with behavior_col:
+        with st.container(border=True):
+            st.markdown("**Email behavior signals**")
+            st.caption(
+                "Local language-pattern analysis; indicators are not proof of intent."
+            )
+            if behavior_findings:
+                for category, matches in behavior_findings.items():
+                    st.markdown(f"**{category}:** {', '.join(matches)}")
+            else:
+                st.write("No configured behavior indicators were detected.")
+
+    with recommendation_col:
+        with st.container(border=True):
+            st.markdown("**AI security recommendations**")
+            for recommendation in recommendations:
+                st.markdown(f"- {recommendation}")
+
+    attachment_findings = analysis["attachment_findings"]
+    if attachment_findings:
+        with st.expander("Attachment security scan", expanded=True):
+            for finding in attachment_findings:
+                st.markdown(
+                    f"**{finding['filename']}** — "
+                    f"`{finding['extension'] or 'no extension'}` — "
+                    f"**{finding['risk_level']}**"
+                )
+                st.caption(
+                    f"{finding['size_bytes']:,} bytes"
+                    + ("; text content was included in the email analysis"
+                       if finding["text_scannable"] else "")
+                )
+                if finding["indicators"]:
+                    for indicator in finding["indicators"]:
+                        st.markdown(f"- {indicator}")
+                if finding["nested_files"]:
+                    st.markdown("**Archive entries (first 20):**")
+                    for nested_name in finding["nested_files"]:
+                        st.markdown(f"- `{nested_name}`")
+
+    with st.expander("Why did the system produce this result?", expanded=True):
+        st.write("**Model decision:**", pred.title())
+        found = analysis["risk_terms"]
+        st.write("**Risk Terms:**", ", ".join(found) if found else "None found")
+        st.write("**URLs detected:**")
+        if urls:
+            for finding in urls:
+                st.markdown(f"**{finding['status']}** — `{finding['url']}`")
+                if finding["indicators"]:
+                    for indicator in finding["indicators"]:
+                        st.markdown(f"- {indicator}")
+                else:
+                    st.caption(
+                        "No obvious URL-pattern warning; this is not a safety guarantee."
+                    )
+        else:
+            st.write("No URLs detected.")
+        st.write("The model uses TF-IDF text features and Logistic Regression.")
+        st.write("**Strongest signals toward phishing:**")
+        phishing_terms = analysis["phishing_terms"]
+        if phishing_terms:
+            for term, contribution in phishing_terms:
+                st.write(f"- `{term}` ({contribution:+.3f})")
+        else:
+            st.write("No strong phishing term found.")
+        st.write("**Strongest signals toward legitimate:**")
+        legitimate_terms = analysis["legitimate_terms"]
+        if legitimate_terms:
+            for term, contribution in legitimate_terms:
+                st.write(f"- `{term}` ({contribution:+.3f})")
+        else:
+            st.write("No strong legitimate term found.")
+
+    if risk:
+        st.warning(
+            "Do not click links or share passwords/OTPs. "
+            "Verify requests independently."
+        )
+    else:
+        st.info("A legitimate-looking result does not guarantee safety.")
+
+
+def clear_email_analyzer():
+    st.session_state["email_analyzer_generation"] = (
+        st.session_state.get("email_analyzer_generation", 0) + 1
+    )
+    st.session_state.pop("latest_analysis", None)
+    st.session_state["security_chat_messages"] = []
+
+
 # ---------------- APPLICATION PAGES ----------------
 
 def show_email_analyzer():
-    st.subheader("Local AI email analysis")
-    st.write(
-        "This app uses a TF-IDF and Logistic Regression model to estimate whether an "
-        "email may be phishing or legitimate. No external AI API or API key is needed."
+    st.subheader("Email threat analysis")
+    st.caption(
+        "Local AI model: TF-IDF + Logistic Regression. "
+        "No external AI API or API key is required."
     )
-    st.info(
-        "Educational prototype only. Do not paste real passwords, OTPs, or confidential information."
+    st.warning(
+        "Educational prototype only. Do not paste passwords, OTPs, or confidential information.",
+        icon=":material/lock:",
     )
 
     try:
@@ -413,77 +432,116 @@ def show_email_analyzer():
         st.code("python train_model.py")
         st.stop()
 
+    input_generation = st.session_state.setdefault("email_analyzer_generation", 0)
     message = st.text_area(
         "Email Subject and Body",
         height=220,
         placeholder="Paste email text here...",
+        key=f"email_message_input_{input_generation}",
+    )
+    attachments = st.file_uploader(
+        "Email attachments",
+        type=[
+            "eml", "txt", "csv", "html", "htm", "json", "xml", "log", "md",
+            "pdf", "doc", "docx", "docm", "xls", "xlsx", "xlsm",
+            "ppt", "pptx", "pptm", "zip", "rar", "7z", "exe", "scr",
+        ],
+        accept_multiple_files=True,
+        max_upload_size=5,
+        help="Files are checked locally. Supported text files can be analyzed; PDF and Office content may require manual review.",
+        key=f"email_attachment_upload_{input_generation}",
     )
 
-    if st.button("Analyze", type="primary"):
-        if len(message.strip()) < 15:
+    with st.container(horizontal=True, vertical_alignment="center"):
+        analyze_clicked = st.button(
+            "Analyze",
+            type="primary",
+            icon=":material/search:",
+            width="stretch",
+            key="analyze_email",
+        )
+        st.button(
+            "Clear",
+            on_click=clear_email_analyzer,
+            key="clear_email_analyzer",
+        )
+
+    if analyze_clicked:
+        attachment_findings = [
+            scan_attachment(
+                uploaded.name,
+                uploaded.getvalue(),
+                getattr(uploaded, "type", ""),
+            )
+            for uploaded in (attachments or [])
+        ]
+        attachment_text = "\n\n".join(
+            finding["extracted_text"]
+            for finding in attachment_findings
+            if finding["text_scannable"]
+        )
+        scan_text = "\n\n".join(
+            item for item in (message.strip(), attachment_text.strip()) if item
+        )
+        if len(scan_text) < 15:
             st.warning("Enter a longer email message.")
         else:
             try:
-                pred = str(model.predict([message])[0]).lower()
-                probs = model.predict_proba([message])[0]
+                probs = model.predict_proba([scan_text])[0]
                 classes = [str(label).lower() for label in model.classes_]
                 phishing_index = classes.index("phishing") if "phishing" in classes else None
                 phishing_prob = float(probs[phishing_index]) if phishing_index is not None else 0.0
+                pred = classify_phishing_probability(phishing_prob)
             except Exception as error:
                 st.error(f"Could not analyse this email: {error}")
                 st.stop()
 
-            rule_score, found, urls = inspect_email(message)
+            rule_score, found, urls = inspect_email(scan_text)
+            phishing_terms, legitimate_terms = get_model_evidence(model, scan_text)
+            behavior_findings = analyze_email_behavior(scan_text)
+            url_findings = [inspect_url(url) for url in urls]
             score = round(phishing_prob * 70 + rule_score * 0.30)
-            risk = pred == "phishing" or score >= 55
-            phishing_terms, legitimate_terms = get_model_evidence(model, message)
+            risky_attachment = any(
+                finding["risk_level"] in {"High caution", "Review carefully"}
+                for finding in attachment_findings
+            )
+            risk = (
+                pred == "phishing"
+                or score >= 55
+                or has_high_risk_indicators(behavior_findings, url_findings)
+                or risky_attachment
+            )
+            recommendations = create_recommendations(
+                risk, behavior_findings, url_findings
+            )
+            if risky_attachment:
+                recommendations.append(
+                    "Do not open or extract suspicious attachments; verify the sender and file through a trusted channel."
+                )
+                recommendations = list(dict.fromkeys(recommendations))
+
+            st.session_state["latest_analysis"] = {
+                "prediction": pred,
+                "threat_score": score,
+                "phishing_probability": phishing_prob,
+                "phishing_terms": phishing_terms,
+                "legitimate_terms": legitimate_terms,
+                "risk_terms": found,
+                "behavior_findings": behavior_findings,
+                "url_findings": url_findings,
+                "recommendations": recommendations,
+                "is_high_risk": risk,
+                "email_text": scan_text,
+                "attachment_findings": attachment_findings,
+            }
+            st.session_state["security_chat_messages"] = []
 
             # Save using the currently logged-in account email.
             save_scan(st.session_state.get("user_email", "Unknown"), pred, score)
 
-            st.subheader("Local AI analysis result")
-            if risk:
-                st.error("⚠️ Potential phishing email")
-            else:
-                st.success("✅ Likely legitimate email")
-
-            metric_a, metric_b, metric_c = st.columns(3)
-            metric_a.metric("Threat Score", f"{score}/100")
-            metric_b.metric("ML Phishing Score", f"{phishing_prob:.0%}")
-            metric_c.metric("Links Detected", len(urls))
-            st.progress(score / 100)
-            st.caption("Threat score is an educational estimate, not a calibrated probability.")
-
-            with st.expander("Why did the system produce this result?", expanded=True):
-                st.write("**Model prediction:**", pred.title())
-                st.write("**Risk Terms:**", ", ".join(found) if found else "None found")
-                st.write("**URLs detected:**")
-                if urls:
-                    for url in urls:
-                        st.code(url)
-                else:
-                    st.write("No URLs detected.")
-                st.write("The model uses TF-IDF text features and Logistic Regression.")
-                st.write("**Strongest signals toward phishing:**")
-                if phishing_terms:
-                    for term, contribution in phishing_terms:
-                        st.write(f"- `{term}` ({contribution:+.3f})")
-                else:
-                    st.write("No strong phishing term found.")
-                st.write("**Strongest signals toward legitimate:**")
-                if legitimate_terms:
-                    for term, contribution in legitimate_terms:
-                        st.write(f"- `{term}` ({contribution:+.3f})")
-                else:
-                    st.write("No strong legitimate term found.")
-
-            if risk:
-                st.warning(
-                    "Do not click links, open unexpected attachments, or share passwords/OTPs. "
-                    "Verify requests independently."
-                )
-            else:
-                st.info("A legitimate-looking result does not guarantee safety.")
+    analysis = st.session_state.get("latest_analysis")
+    if analysis:
+        show_analysis_result(analysis)
 
 
 def show_security_dashboard():
@@ -664,6 +722,12 @@ if st.session_state.get("authenticated", False):
                 icon=":material/dashboard:",
                 help="Review account-specific email trends, filter scan history, and export results.",
             ),
+            st.Page(
+                "app_pages/security_assistant.py",
+                title="Security assistant",
+                icon=":material/support_agent:",
+                help="Ask about email threats, recommendations, and visible link patterns.",
+            ),
         ],
         position="top",
     )
@@ -674,6 +738,8 @@ if st.session_state.get("authenticated", False):
         if st.button("Log out", key="logout", width="stretch"):
             st.session_state["authenticated"] = False
             st.session_state.pop("user_email", None)
+            st.session_state.pop("latest_analysis", None)
+            st.session_state.pop("security_chat_messages", None)
             st.rerun()
     page.run()
 else:

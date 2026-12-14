@@ -8,7 +8,6 @@ from sklearn.metrics import (
     accuracy_score,
     balanced_accuracy_score,
     classification_report,
-    make_scorer,
     recall_score,
 )
 from sklearn.model_selection import (
@@ -18,12 +17,37 @@ from sklearn.model_selection import (
 )
 from sklearn.pipeline import Pipeline
 
+from classification import PHISHING_PROBABILITY_THRESHOLD, classify_phishing_probability
+
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 PUBLIC_DATA = DATA_DIR / "phishing_email_public.csv"
 KAGGLE_DATA = DATA_DIR / "kaggle" / "Phishing_Email.csv"
 DEMO_DATA = DATA_DIR / "emails.csv"
 MAX_EMAIL_CHARS = 100_000
+
+
+def predict_with_threshold(estimator, texts):
+    classes = [str(label).lower() for label in estimator.classes_]
+    phishing_index = classes.index("phishing")
+    probabilities = estimator.predict_proba(texts)[:, phishing_index]
+    return [
+        classify_phishing_probability(float(probability))
+        for probability in probabilities
+    ]
+
+
+def thresholded_accuracy(estimator, texts, labels):
+    return accuracy_score(labels, predict_with_threshold(estimator, texts))
+
+
+def thresholded_balanced_accuracy(estimator, texts, labels):
+    return balanced_accuracy_score(labels, predict_with_threshold(estimator, texts))
+
+
+def thresholded_phishing_recall(estimator, texts, labels):
+    predictions = predict_with_threshold(estimator, texts)
+    return recall_score(labels, predictions, pos_label="phishing")
 
 
 def load_training_data():
@@ -124,7 +148,11 @@ model = Pipeline(
 )
 
 model.fit(X_train, y_train)
-pred = model.predict(X_test)
+pred = predict_with_threshold(model, X_test)
+print(
+    "Phishing probability threshold: "
+    f"{PHISHING_PROBABILITY_THRESHOLD:.0%}"
+)
 print(f"Holdout accuracy: {accuracy_score(y_test, pred):.1%}")
 print(f"Holdout balanced accuracy: {balanced_accuracy_score(y_test, pred):.1%}")
 print(
@@ -138,9 +166,9 @@ print(
 
 cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 scoring = {
-    "accuracy": "accuracy",
-    "balanced_accuracy": "balanced_accuracy",
-    "phishing_recall": make_scorer(recall_score, pos_label="phishing"),
+    "accuracy": thresholded_accuracy,
+    "balanced_accuracy": thresholded_balanced_accuracy,
+    "phishing_recall": thresholded_phishing_recall,
 }
 cv_results = cross_validate(model, df["text"], df["label"], cv=cv, scoring=scoring)
 for metric in scoring:
